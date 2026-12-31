@@ -1,9 +1,10 @@
 import asyncio
+import json
 import re
 from collections.abc import AsyncIterator, Sequence
-from copy import deepcopy
-from datetime import datetime
-from decimal import Decimal
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 from types import TracebackType
 from typing import Any, Literal
 from uuid import uuid4
@@ -36,6 +37,10 @@ class ProtocolError(Error):
 
 class NetworkError(Error):
     """Не удалось получить ответ. Запись могла состояться."""
+
+
+def _invalid_constant(value: str) -> None:
+    raise ProtocolError("Некорректное число JSON")
 
 
 def _receipt_id(value: str) -> str:
@@ -127,8 +132,10 @@ class Client:
         if not response.is_success:
             raise ApiError(response.status_code)
         try:
-            result = response.json(parse_float=Decimal)
-        except ValueError:
+            result = response.json(
+                parse_float=Decimal, parse_constant=_invalid_constant
+            )
+        except (ValueError, InvalidOperation, RecursionError):
             raise ProtocolError("Ожидался JSON") from None
         if path == "v1/payment-type/table":
             if not isinstance(result, list) or not all(
@@ -170,12 +177,15 @@ class Client:
         )
 
     async def start_sms(self, phone: str) -> str:
-        data = await self._send(
-            "POST",
-            "v2/auth/challenge/sms/start",
-            body={"phone": _phone(phone), "requireTpToBeActive": True},
-        )
-        return _text(data, "challengeToken")
+        async with self._lock:
+            if self._signed_in:
+                raise AuthError("Для нового входа создайте отдельный клиент")
+            data = await self._send(
+                "POST",
+                "v2/auth/challenge/sms/start",
+                body={"phone": _phone(phone), "requireTpToBeActive": True},
+            )
+            return _text(data, "challengeToken")
 
     async def verify_sms(self, phone: str, challenge: str, code: str) -> Session:
         return await self._login(
@@ -202,7 +212,7 @@ class Client:
                 return await self._authenticate(
                     "token", {"refreshToken": old.refresh_token}
                 )
-            except (Error, asyncio.CancelledError):
+            except (Exception, asyncio.CancelledError):
                 # The server may have consumed the old token before the response was lost.
                 self._session = None
                 raise
@@ -210,22 +220,40 @@ class Client:
     async def refresh(self) -> Session:
         return await self._refresh(self._active())
 
+    async def _authorized(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Data | None = None,
+        body: Data | None = None,
+    ) -> Data:
+        # Wait for token rotation without serializing unrelated HTTP requests.
+        async with self._lock:
+            session = self._active()
+        can_retry = method == "GET"
+        while True:
+            try:
+                return await self._send(
+                    method, "v1/" + path, token=session.token, params=params, body=body
+                )
+            except ApiError as error:
+                if error.status != 401:
+                    raise
+                if not session.refresh_token:
+                    if session is self._session:
+                        self._session = None
+                    raise
+                if not can_retry:
+                    raise
+            session = await self._refresh(session)
+            can_retry = False
+
     async def _get(self, path: str, params: Data | None = None) -> Data:
-        session = self._active()
-        try:
-            return await self._send(
-                "GET", "v1/" + path, token=session.token, params=params
-            )
-        except ApiError as error:
-            if error.status != 401 or not session.refresh_token:
-                raise
-        session = await self._refresh(session)
-        return await self._send("GET", "v1/" + path, token=session.token, params=params)
+        return await self._authorized("GET", path, params=params)
 
     async def _post(self, path: str, body: Data | None = None) -> Data:
-        return await self._send(
-            "POST", "v1/" + path, token=self._active().token, body=body
-        )
+        return await self._authorized("POST", path, body=body)
 
     async def profile(self) -> Data:
         return await self._get("taxpayer")
@@ -261,7 +289,11 @@ class Client:
             params["from_date"] = _time(start)
         if end is not None:
             params["to_date"] = _time(end)
-        if start and end and start > end:
+        if (
+            start
+            and end
+            and start.astimezone(timezone.utc) > end.astimezone(timezone.utc)
+        ):
             raise ValueError("Начало позже конца периода")
         return await self._get("incomes", params)
 
@@ -273,7 +305,7 @@ class Client:
         limit: int = 50,
     ) -> AsyncIterator[Data]:
         offset = 0
-        previous: list[Data] | None = None
+        seen: set[bytes] = set()
         while True:
             page = await self.incomes(start=start, end=end, offset=offset, limit=limit)
             rows, more = page.get("content"), page.get("hasMore")
@@ -285,9 +317,12 @@ class Client:
             ):
                 raise ProtocolError("Некорректная страница доходов")
             current = page.get("currentOffset", offset)
-            if type(current) is not int or current != offset or rows == previous:
+            # Keep fixed-size fingerprints independent of caller mutations.
+            payload = json.dumps(rows, sort_keys=True, default=repr)
+            fingerprint = sha256(payload.encode()).digest()
+            if type(current) is not int or current != offset or fingerprint in seen:
                 raise ProtocolError("Сервер повторил страницу или изменил смещение")
-            previous = deepcopy(rows) if more else None
+            seen.add(fingerprint)
             for row in rows:
                 yield row
             if not more:

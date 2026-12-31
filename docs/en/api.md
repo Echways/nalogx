@@ -1,0 +1,30 @@
+[nalogx](../../README.en.md) · [Русский](../ru/api.md)
+
+# API reference
+
+All methods except properties and the iterator must be called with `await`.
+Dictionaries retain the API’s field names. Fractional JSON numbers are read as `Decimal`.
+
+| Call | Result or action |
+| --- | --- |
+| `api.profile()`, `api.taxes()` | A dictionary of profile details or tax accruals |
+| `api.payment_types()` | A list of dictionaries with payment details |
+| `api.incomes(start=…, end=…, offset=0, limit=50)` | A page with `content` and `hasMore`, newest first |
+| `api.iter_incomes(start=…, end=…, limit=50)` | An async iterator over records. Dates are optional and use UTC offsets |
+| `api.receipt(tax_id, receipt_id)` | Receipt data for the seller’s tax ID and receipt ID |
+| `api.cancel_receipt(receipt_id, Reason.ERROR)` | Cancels an erroneous receipt. For a refund, use `Reason.REFUND` from `nalogx` |
+| `api.create_invoice(items, phone=…, bank=…, buyer=…)` | Creates an invoice. Provide the recipient’s phone in `7XXXXXXXXXX` format and the bank name. Returns a dictionary with `id`, preserving the original `invoiceId` field when present |
+| `api.approve_invoice(invoice_id)` | Marks an invoice as paid |
+| `api.cancel_invoice(invoice_id)` | Cancels an invoice |
+
+If the list changes while it is being paged, the offset may shift. The iterator
+raises `ProtocolError` if it receives a page again or `currentOffset`
+does not match. For exports, fix the end of the date range and compare IDs.
+
+
+
+## Receipts
+
+Use `await api.create_receipt(items, buyer=buyer, payment="WIRE")` to register income. It returns the receipt ID. Omit the buyer for an individual. Use a 10-digit INN for a Russian company, 12 digits for a sole proprietor or `Buyer("Example", foreign=True)` for a foreign company. Only the INN format is checked.
+
+Payment defaults to `CASH`. Pass a timezone-aware `sold_at` to override the local time of the process. `print_url(tax_id, receipt_id)` builds a link locally. Keep it out of logs because it contains both IDs.

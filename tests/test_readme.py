@@ -2,10 +2,12 @@ import re
 from pathlib import Path
 
 import httpx
+import pytest
 
 
-def test_examples(monkeypatch, capsys):
-    blocks = re.findall(r"```python\n(.*?)```", Path("README.md").read_text(), re.S)
+@pytest.mark.parametrize("filename", ["README.md", "README.en.md"])
+def test_examples(monkeypatch, capsys, filename):
+    blocks = re.findall(r"```python\n(.*?)```", Path(filename).read_text(), re.S)
     calc, main, sms, receipt = blocks
     exec(calc, {})
     for key, value in {

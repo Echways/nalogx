@@ -329,3 +329,79 @@ async def test_invalid_sale_time():
     async with client(lambda req: pytest.fail("unexpected request")) as api:
         with pytest.raises(ValueError):
             await api.create_receipt([Item("X", 1)], sold_at="")
+
+
+@pytest.mark.parametrize("value", ["1e99999999999999999999999", "NaN"])
+async def test_invalid_refresh_json(value):
+    body = '{"token":"new","extra":' + value + "}"
+    async with client(lambda req: httpx.Response(200, text=body)) as api:
+        with pytest.raises(ProtocolError):
+            await api.refresh()
+        assert api.session is None
+
+
+async def test_write_waits_for_rotation():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    writes = []
+
+    async def handler(req):
+        if req.url.path.endswith("/token"):
+            entered.set()
+            await release.wait()
+            return httpx.Response(200, json={"token": "new"})
+        writes.append(req.headers["authorization"])
+        return httpx.Response(200, json={})
+
+    async with client(handler) as api:
+        refresh = asyncio.create_task(api.refresh())
+        await asyncio.wait_for(entered.wait(), 2)
+        write = asyncio.create_task(api.cancel_invoice(1))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(refresh, write)
+    assert writes == ["Bearer new"]
+
+
+async def test_page_cycle():
+    def handler(req):
+        offset = int(req.url.params["offset"])
+        return httpx.Response(
+            200, json={"content": [{"id": offset % 2}], "hasMore": True}
+        )
+
+    async with client(handler) as api:
+        rows = api.iter_incomes()
+        assert await anext(rows) == {"id": 0}
+        assert await anext(rows) == {"id": 1}
+        with pytest.raises(ProtocolError):
+            await anext(rows)
+
+
+async def test_fold_interval():
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("America/New_York")
+    early = datetime(2025, 11, 2, 1, 45, tzinfo=zone)
+    late = early.replace(minute=15, fold=1)
+    async with client(lambda req: httpx.Response(200, json={})) as api:
+        with pytest.raises(ValueError):
+            await api.incomes(start=late, end=early)
+        assert await api.incomes(start=early, end=late) == {}
+
+
+async def test_rejected_access_only_session():
+    async with Client(
+        Session("old", "device"),
+        transport=httpx.MockTransport(lambda req: httpx.Response(401)),
+    ) as api:
+        with pytest.raises(ApiError):
+            await api.profile()
+        with pytest.raises(AuthError):
+            await api.profile()
+
+
+async def test_no_sms_after_login():
+    async with client(lambda req: pytest.fail("unexpected SMS")) as api:
+        with pytest.raises(AuthError):
+            await api.start_sms("79000000000")
