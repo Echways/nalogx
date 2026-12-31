@@ -323,13 +323,18 @@ class Client:
                 or not all(isinstance(row, dict) for row in rows)
             ):
                 raise ProtocolError("Некорректная страница доходов")
-            current = page.get("currentOffset", offset)
-            # Keep fixed-size fingerprints independent of caller mutations.
-            payload = json.dumps(rows, sort_keys=True, default=repr)
-            fingerprint = sha256(payload.encode()).digest()
-            if type(current) is not int or current != offset or fingerprint in seen:
-                raise ProtocolError("Сервер повторил страницу или изменил смещение")
-            seen.add(fingerprint)
+            current_offset = page.get("currentOffset", offset)
+            if type(current_offset) is not int or current_offset != offset:
+                raise ProtocolError("Сервер изменил смещение страницы")
+            if more or seen:
+                # Fingerprint before yielding mutable rows, including the last page.
+                fingerprint = sha256(
+                    json.dumps(rows, sort_keys=True, default=repr).encode()
+                ).digest()
+                if fingerprint in seen:
+                    raise ProtocolError("Сервер повторил страницу")
+                if more:
+                    seen.add(fingerprint)
             for row in rows:
                 yield row
             if not more:
