@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator, Sequence
+from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal
 from types import TracebackType
@@ -48,7 +49,7 @@ def print_url(tax_id: str, receipt_id: str) -> str:
 
 
 def _time(value: datetime) -> str:
-    if value.utcoffset() is None:
+    if not isinstance(value, datetime) or value.utcoffset() is None:
         raise ValueError("Укажите часовой пояс")
     return value.isoformat()
 
@@ -256,9 +257,9 @@ class Client:
             "limit": positive(limit),
             "sort_by": "operation_time:desc",
         }
-        if start:
+        if start is not None:
             params["from_date"] = _time(start)
-        if end:
+        if end is not None:
             params["to_date"] = _time(end)
         if start and end and start > end:
             raise ValueError("Начало позже конца периода")
@@ -272,6 +273,7 @@ class Client:
         limit: int = 50,
     ) -> AsyncIterator[Data]:
         offset = 0
+        previous: list[Data] | None = None
         while True:
             page = await self.incomes(start=start, end=end, offset=offset, limit=limit)
             rows, more = page.get("content"), page.get("hasMore")
@@ -282,6 +284,10 @@ class Client:
                 or not all(isinstance(row, dict) for row in rows)
             ):
                 raise ProtocolError("Некорректная страница доходов")
+            current = page.get("currentOffset", offset)
+            if type(current) is not int or current != offset or rows == previous:
+                raise ProtocolError("Сервер повторил страницу или изменил смещение")
+            previous = deepcopy(rows) if more else None
             for row in rows:
                 yield row
             if not more:
@@ -319,7 +325,7 @@ class Client:
                 **_services(items),
                 "client": customer,
                 "paymentType": payment,
-                "operationTime": _time(sold_at or now),
+                "operationTime": _time(now if sold_at is None else sold_at),
                 "requestTime": _time(now),
                 "ignoreMaxTotalIncomeRestriction": False,
             },
@@ -368,7 +374,18 @@ class Client:
             )
             if buyer.tax_id:
                 body["clientInn"] = buyer.tax_id
-        return await self._post("invoice", body)
+        result = await self._post("invoice", body)
+        number = result.get("invoiceId", result.get("id"))
+        alias = result.get("id", number)
+        if (
+            type(number) is not int
+            or number <= 0
+            or type(alias) is not int
+            or alias != number
+        ):
+            raise ProtocolError("Нет однозначного номера счёта")
+        result["id"] = number
+        return result
 
     async def cancel_invoice(self, invoice_id: int) -> Data:
         return await self._post(f"invoice/{positive(invoice_id)}/cancel")
