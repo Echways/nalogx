@@ -26,7 +26,7 @@ class ApiError(Error):
     def __init__(self, status: int, *, retry_after: str | None = None):
         self.retry_after = retry_after
         self.status = status
-        super().__init__(f"Мой налог вернул HTTP {status}")
+        super().__init__(f"«Мой налог» вернул HTTP {status}")
 
 
 class AuthError(Error):
@@ -224,7 +224,6 @@ class Client:
                     "token", {"refreshToken": old.refresh_token}
                 )
             except (Exception, asyncio.CancelledError):
-                # The server may have consumed the old token before the response was lost.
                 self._session = None
                 raise
 
@@ -239,7 +238,6 @@ class Client:
         params: Data | None = None,
         body: Data | None = None,
     ) -> Data:
-        # Wait for token rotation without serializing unrelated HTTP requests.
         async with self._lock:
             session = self._active()
         can_retry = method == "GET"
@@ -305,7 +303,7 @@ class Client:
             and end
             and start.astimezone(timezone.utc) > end.astimezone(timezone.utc)
         ):
-            raise ValueError("Начало позже конца периода")
+            raise ValueError("Начало периода позже его окончания")
         return await self._get("incomes", params)
 
     async def iter_incomes(
@@ -331,7 +329,6 @@ class Client:
             if type(current_offset) is not int or current_offset != offset:
                 raise ProtocolError("Сервер изменил смещение страницы")
             if more or seen:
-                # Fingerprint before yielding mutable rows, including the last page.
                 fingerprint = sha256(
                     json.dumps(rows, sort_keys=True, default=repr).encode()
                 ).digest()
@@ -353,7 +350,7 @@ class Client:
         payment: Literal["CASH", "WIRE"] = "CASH",
         sold_at: datetime | None = None,
     ) -> str:
-        """Регистрирует доход и возвращает approvedReceiptUuid. Без повторов."""
+        """Регистрирует доход и возвращает идентификатор чека."""
         if payment not in ("CASH", "WIRE"):
             raise ValueError("Неверный способ оплаты")
         now = datetime.now().astimezone()
@@ -421,7 +418,7 @@ class Client:
             or type(legacy_id) is not int
             or legacy_id != invoice_id
         ):
-            raise ProtocolError("Нет однозначного номера счёта")
+            raise ProtocolError("Не удалось определить номер счёта")
         result["id"] = invoice_id
         return result
 

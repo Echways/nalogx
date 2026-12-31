@@ -30,7 +30,7 @@ def rubles(cents: int) -> Decimal:
 
 @dataclass(frozen=True, slots=True, init=False)
 class Item:
-    """Цена за единицу в рублях. Доли копейки не округляются."""
+    """Позиция чека или счёта. Цена в рублях с точностью до копейки."""
 
     name: str
     price: Decimal
@@ -49,13 +49,12 @@ class Item:
             or value.adjusted() > 17
             or value.adjusted() < -2
         ):
-            raise ValueError("Цена вне допустимого диапазона")
+            raise ValueError("Цена от одной копейки, до 18 цифр в целой части")
         numerator, denominator = value.as_integer_ratio()
         cents, remainder = divmod(numerator * 100, denominator)
         if remainder:
             raise ValueError("Цена должна быть кратна копейке")
         name = required(name, "Название")
-        # Match the web form, where string length counts UTF-16 code units.
         if len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256:
             raise ValueError("Название должно содержать от 3 до 256 единиц UTF-16")
         object.__setattr__(self, "name", name)
