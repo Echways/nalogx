@@ -48,6 +48,8 @@ work = Item("Макет", "799.90", quantity=2)
 assert work.total == Decimal("1599.80")
 ```
 
+Item names must contain 3 to 256 UTF-16 code units after trimming. Most letters count as one unit and 😀 counts as two.
+
 Pass the unit price in rubles as a decimal string, integer or `Decimal`. Prices start at one kopeck and allow up to 18 digits before the decimal point. Trailing zeros are fine. Floats, fractions of a kopeck and non-positive or fractional quantities are rejected.
 
 ## First read

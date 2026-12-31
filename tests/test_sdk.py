@@ -51,13 +51,13 @@ def test_bad_price(price):
 @pytest.mark.parametrize("quantity", [True, 1.0, 0, -1])
 def test_bad_quantity(quantity):
     with pytest.raises(ValueError):
-        Item("A", 1, quantity)
+        Item("Дизайн", 1, quantity)
 
 
 def test_precision():
     with localcontext() as ctx:
         ctx.prec = 2
-        item = Item("A", Decimal("12.340"), 3)
+        item = Item("Дизайн", Decimal("12.340"), 3)
         assert item.total == Decimal("37.02")
         with pytest.raises(FrozenInstanceError):
             item.price = 1
@@ -76,7 +76,7 @@ async def test_receipt():
     async with client(handler) as api:
         when = datetime(2026, 1, 1, tzinfo=timezone.utc)
         rid = await api.create_receipt(
-            [Item("A", "0.1", 3), Item("B", "0.20")],
+            [Item("Дизайн", "0.1", 3), Item("Правки", "0.20")],
             buyer=Buyer("ИП", INN),
             payment="WIRE",
             sold_at=when,
@@ -95,7 +95,7 @@ async def test_receipt():
     data = json.loads(requests[0].content)
     assert data["totalAmount"] == "0.50"
     assert data["operationTime"] == when.isoformat()
-    assert data["services"][0] == {"name": "A", "quantity": 3, "amount": "0.10"}
+    assert data["services"][0] == {"name": "Дизайн", "quantity": 3, "amount": "0.10"}
     assert data["paymentType"] == "WIRE"
     assert data["client"] == {
         "inn": INN,
@@ -108,7 +108,7 @@ async def test_receipt():
 
 async def test_before_send():
     async with client(lambda r: pytest.fail("unexpected request")) as api:
-        for items in ([], [Item("A", 1)]):
+        for items in ([], [Item("Дизайн", 1)]):
             with pytest.raises(ValueError):
                 await api.create_receipt(
                     items, sold_at=datetime.now() if items else None
@@ -137,7 +137,7 @@ async def test_never_replay(failure):
 
     async with client(handler) as api:
         with pytest.raises((ApiError, NetworkError, ProtocolError)) as exc:
-            await api.create_receipt([Item("A", 1)])
+            await api.create_receipt([Item("Дизайн", 1)])
         assert "secret" not in str(exc.value)
         assert len(calls) == 1
 
@@ -234,7 +234,7 @@ async def test_invoices():
     async with client(handler) as api:
         assert (await api.payment_types())[0]["favorite"]
         invoice = await api.create_invoice(
-            [Item("X", "9.99", 2)],
+            [Item("Услуга", "9.99", 2)],
             phone="79000000000",
             bank="Bank",
             buyer=Buyer("A", foreign=True),
@@ -313,14 +313,14 @@ async def test_ambiguous_invoice(result):
 
     async with client(handler) as api:
         with pytest.raises(ProtocolError):
-            await api.create_invoice([Item("X", 1)], phone="79000000000", bank="B")
+            await api.create_invoice([Item("Услуга", 1)], phone="79000000000", bank="B")
         assert len(calls) == 1
 
 
 async def test_invoice_id():
     async with client(lambda req: httpx.Response(200, json={"invoiceId": 9})) as api:
         invoice = await api.create_invoice(
-            [Item("X", 1)], phone="79000000000", bank="B"
+            [Item("Услуга", 1)], phone="79000000000", bank="B"
         )
         assert invoice["invoiceId"] == invoice["id"] == 9
 
@@ -328,7 +328,7 @@ async def test_invoice_id():
 async def test_invalid_sale_time():
     async with client(lambda req: pytest.fail("unexpected request")) as api:
         with pytest.raises(ValueError):
-            await api.create_receipt([Item("X", 1)], sold_at="")
+            await api.create_receipt([Item("Услуга", 1)], sold_at="")
 
 
 @pytest.mark.parametrize("value", ["1e99999999999999999999999", "NaN"])
