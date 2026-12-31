@@ -1,4 +1,4 @@
-[nalogx](../../README.ru.md) · [English](../en/api.md)
+[nalogx](../../README.md) · [English](../en/api.md)
 
 # Справочник API
 

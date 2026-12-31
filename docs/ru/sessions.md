@@ -1,4 +1,4 @@
-[nalogx](../../README.ru.md) · [English](../en/sessions.md)
+[nalogx](../../README.md) · [English](../en/sessions.md)
 
 # Сессия и восстановление
 

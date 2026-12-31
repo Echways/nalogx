@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 
-@pytest.mark.parametrize("filename", ["README.md", "README.ru.md"])
+@pytest.mark.parametrize("filename", ["README.md", "README.en.md"])
 def test_examples(monkeypatch, capsys, filename):
     blocks = re.findall(r"```python\n(.*?)```", Path(filename).read_text(), re.S)
     calc, main, sms, receipt = blocks

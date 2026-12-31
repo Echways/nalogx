@@ -1,4 +1,4 @@
-[nalogx](../../README.ru.md) · [English](../en/development.md)
+[nalogx](../../README.md) · [English](../en/development.md)
 
 # Разработка
 

@@ -2,11 +2,11 @@
 
 # nalogx
 
-**An async Python client for [Мой налог](https://lknpd.nalog.ru/).**
+**Асинхронный Python-клиент для [кабинета «Мой налог»](https://lknpd.nalog.ru/).**
 
-Read income records, register receipts and issue invoices from an asyncio application.
+Получайте доходы за период, формируйте чеки и выставляйте счета из приложения на asyncio.
 
-**English** · [Русский](README.ru.md)
+**Русский** · [English](README.en.md)
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
 [![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
@@ -14,25 +14,25 @@ Read income records, register receipts and issue invoices from an asyncio applic
 
 </div>
 
-## Why nalogx
+## Зачем нужен nalogx
 
-- Sign in with an INN and password or an SMS code. Restore a saved session between runs.
-- Iterate over income records without tracking offsets. The client retries a read once after refreshing an expired token.
-- Calculate totals in kopecks. The client never automatically retries a write.
+- Входите по ИНН и паролю или по SMS. Между запусками можно восстановить сессию.
+- Перебирайте доходы без ручного расчёта смещений. После обновления токена клиент однократно повторит чтение.
+- Рассчитывайте суммы в копейках. Клиент не повторяет запись автоматически.
 
-This unofficial integration is tested with mock HTTP responses. Compatibility with a live account remains unverified.
+Интеграция неофициальная. Тесты имитируют HTTP. Совместимость с действующим кабинетом пока не проверена.
 
-## Installation
+## Установка
 
-From the repository root in an active virtual environment, run
+В активном виртуальном окружении из корня репозитория выполните
 
 ```sh
 python -m pip install .
 ```
 
-## Quick start
+## Быстрый старт
 
-Check a total offline.
+Проверьте расчёт без сети.
 
 ```python
 from decimal import Decimal
@@ -42,11 +42,15 @@ work = Item("Макет", "799.90", quantity=2)
 assert work.total == Decimal("1599.80")
 ```
 
-Pass the unit price in rubles as a decimal string, integer or `Decimal`. Prices start at one kopeck and allow up to 18 digits before the decimal point. Trailing zeros are fine. Floats, fractions of a kopeck and non-positive or fractional quantities are rejected.
+Цена за единицу задаётся в рублях строкой с точкой, целым числом или
+`Decimal`. От одной копейки до 18 цифр перед точкой. Лишние нули допустимы.
+Клиент отклоняет float, доли копейки и неположительные количества.
+Количество целое. Итог считается в копейках независимо от контекста Decimal.
 
-## First read
+## Первый запрос без записи дохода
 
-Set `NALOG_INN` and `NALOG_PASSWORD` to your personal account credentials. This example prints the number of records in the last 24 hours.
+Передайте ИНН и пароль ЛК физлица через переменные окружения
+`NALOG_INN` и `NALOG_PASSWORD`. Пример выводит только число записей за сутки.
 
 ```python
 import asyncio
@@ -70,17 +74,20 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-For SMS login, replace the login line with these three lines. The first call sends an SMS.
+Для SMS замените строку входа внутри блока на следующие три строки.
+Первый запрос инициирует отправку сообщения.
 
 ```python
-phone = os.environ["NALOG_PHONE"]  # 7 followed by ten digits, no plus sign
+phone = os.environ["NALOG_PHONE"]  # 7 и ещё 10 цифр, без плюса
 challenge = await api.start_sms(phone)
-await api.verify_sms(phone, challenge, input("SMS code: "))
+await api.verify_sms(phone, challenge, input("Код из SMS: "))
 ```
 
-## Create a receipt
+## Чек и печать
 
-**This registers real income.** Check the amount, buyer and sale time first. Inside the signed-in block, use the seller’s INN for the print link and the buyer’s INN for the sale. Omit `buyer` for an individual.
+Следующие фрагменты выполняются внутри авторизованного блока.
+**create_receipt регистрирует реальный доход.** Проверьте сумму, покупателя
+и время продажи перед вызовом. Для физлица опустите buyer.
 
 ```python
 from nalogx import Buyer, Item, print_url
@@ -91,18 +98,18 @@ receipt_id = await api.create_receipt(items, buyer=buyer, payment="WIRE")
 link = print_url(os.environ["NALOG_INN"], receipt_id)
 ```
 
-Keep the link out of logs. If the response is lost, check the income log before trying again.
+Не пишите ссылку в логи. Если ответ потерялся, перед повторной попыткой сверьте журнал доходов.
 
-## Documentation
+## Документация
 
-| Guide | Topics |
+| Руководство | Темы |
 | --- | --- |
-| [API reference](docs/en/api.md) | Income, receipts, buyers and invoices |
-| [Sessions and recovery](docs/en/sessions.md) | Token rotation, errors and interrupted writes |
-| [Development](docs/en/development.md) | Tests, builds and releases |
+| [Справочник API](docs/ru/api.md) | Доходы, чеки, покупатели и счета |
+| [Сессия и восстановление](docs/ru/sessions.md) | Обновление токена, ошибки и прерванные записи |
+| [Разработка](docs/ru/development.md) | Тесты, сборка и выпуск |
 
-## License
+## Лицензия
 
 [GPL-3.0-only](LICENSE)
 
-Inspired by [NaloGO](https://github.com/Rusik636/nalogo) and [Nalogovich](https://github.com/Ramedon1/nalogovich).
+Проект вдохновлён [NaloGO](https://github.com/Rusik636/nalogo) и [Nalogovich](https://github.com/Ramedon1/nalogovich).
