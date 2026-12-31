@@ -33,3 +33,7 @@ write.
 These exceptions inherit from `Error`. Invalid arguments can raise `ValueError` or `TypeError` before a request is sent.
 
 A 401 clears a session without a refresh token. Start a new client to log in again.
+
+On 429 or 503, `ApiError.retry_after` exposes the raw `Retry-After` header
+(seconds or an HTTP date), or `None` if absent. Limit read retries. Check the
+portal before repeating a write even when the header is present.

@@ -29,3 +29,4 @@ does not match. For exports, fix the end of the date range and compare IDs.
 Use `await api.create_receipt(items, buyer=buyer, payment="WIRE")` to register income. It returns the receipt ID. Omit the buyer for an individual. Use a 10-digit INN for a Russian company, 12 digits for a sole proprietor or `Buyer("Example", foreign=True)` for a foreign company. Only the INN format is checked.
 
 Payment defaults to `CASH`. Pass a timezone-aware `sold_at` to override the local time of the process. `print_url(tax_id, receipt_id)` builds a link locally. Keep it out of logs because it contains both IDs.
+For example, `sold_at=datetime.fromisoformat("2026-01-01T00:30:00+03:00")` preserves the Moscow date and time even on a UTC host.

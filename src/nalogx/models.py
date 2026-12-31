@@ -54,7 +54,11 @@ class Item:
         cents, remainder = divmod(numerator * 100, denominator)
         if remainder:
             raise ValueError("Цена должна быть кратна копейке")
-        object.__setattr__(self, "name", required(name, "Название"))
+        name = required(name, "Название")
+        # Match the web form, where string length counts UTF-16 code units.
+        if len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256:
+            raise ValueError("Название должно содержать от 3 до 256 единиц UTF-16")
+        object.__setattr__(self, "name", name)
         object.__setattr__(self, "price", rubles(cents))
         object.__setattr__(self, "quantity", positive(quantity))
         object.__setattr__(self, "_cents", cents)

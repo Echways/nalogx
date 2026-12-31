@@ -22,7 +22,8 @@ class Error(Exception):
 
 
 class ApiError(Error):
-    def __init__(self, status: int):
+    def __init__(self, status: int, *, retry_after: str | None = None):
+        self.retry_after = retry_after
         self.status = status
         super().__init__(f"Мой налог вернул HTTP {status}")
 
@@ -60,7 +61,7 @@ def _time(value: datetime) -> str:
 
 
 def _phone(value: str) -> str:
-    if not re.fullmatch(r"7[0-9]{10}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"7[0-9]{10}", value):
         raise ValueError("Ожидается номер в формате 7XXXXXXXXXX")
     return value
 
@@ -130,7 +131,9 @@ class Client:
         except httpx.RequestError:
             raise NetworkError("Ошибка соединения с сервисом") from None
         if not response.is_success:
-            raise ApiError(response.status_code)
+            raise ApiError(
+                response.status_code, retry_after=response.headers.get("Retry-After")
+            )
         try:
             result = response.json(
                 parse_float=Decimal, parse_constant=_invalid_constant
