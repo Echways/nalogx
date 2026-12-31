@@ -11,7 +11,8 @@ from uuid import uuid4
 
 import httpx
 
-from .models import Buyer, Item, Reason, Session, inn, positive, required, rubles
+from ._sales import buyer_type, services_payload
+from .models import Buyer, Item, Reason, Session, inn, positive, required
 
 API = "https://lknpd.nalog.ru/api"
 Data = dict[str, Any]
@@ -357,22 +358,14 @@ class Client:
             raise ValueError("Неверный способ оплаты")
         now = datetime.now().astimezone()
         customer: Data = {
-            "incomeType": "FROM_INDIVIDUAL",
-            "displayName": None,
-            "inn": None,
+            "incomeType": buyer_type(buyer),
+            "displayName": buyer.name if buyer else None,
+            "inn": buyer.tax_id if buyer else None,
         }
-        if buyer is not None:
-            customer = {
-                "incomeType": "FROM_FOREIGN_AGENCY"
-                if buyer.foreign
-                else "FROM_LEGAL_ENTITY",
-                "displayName": buyer.name,
-                "inn": buyer.tax_id,
-            }
         data = await self._post(
             "income",
             {
-                **_services(items),
+                **services_payload(items),
                 "client": customer,
                 "paymentType": payment,
                 "operationTime": _time(now if sold_at is None else sold_at),
@@ -407,34 +400,29 @@ class Client:
         buyer: Buyer | None = None,
     ) -> Data:
         """Выставляет счёт с оплатой по номеру телефона."""
-        body = _services(items, invoice=True)
+        body = services_payload(items, invoice=True)
         body.update(
             paymentType="PHONE",
             type="MANUAL",
             phone=_phone(phone),
             bankName=required(bank, "Банк"),
-            clientType="FROM_INDIVIDUAL",
+            clientType=buyer_type(buyer),
         )
         if buyer is not None:
-            body.update(
-                clientName=buyer.name,
-                clientType="FROM_FOREIGN_AGENCY"
-                if buyer.foreign
-                else "FROM_LEGAL_ENTITY",
-            )
+            body["clientName"] = buyer.name
             if buyer.tax_id:
                 body["clientInn"] = buyer.tax_id
         result = await self._post("invoice", body)
-        number = result.get("invoiceId", result.get("id"))
-        alias = result.get("id", number)
+        invoice_id = result.get("invoiceId", result.get("id"))
+        legacy_id = result.get("id", invoice_id)
         if (
-            type(number) is not int
-            or number <= 0
-            or type(alias) is not int
-            or alias != number
+            type(invoice_id) is not int
+            or invoice_id <= 0
+            or type(legacy_id) is not int
+            or legacy_id != invoice_id
         ):
             raise ProtocolError("Нет однозначного номера счёта")
-        result["id"] = number
+        result["id"] = invoice_id
         return result
 
     async def invoice(self, invoice_id: int) -> Data:
@@ -445,23 +433,3 @@ class Client:
 
     async def approve_invoice(self, invoice_id: int) -> Data:
         return await self._post(f"invoice/{positive(invoice_id)}/approve")
-
-
-def _services(items: Sequence[Item], *, invoice: bool = False) -> Data:
-    services: list[Data] = []
-    cents = 0
-    for index, item in enumerate(items):
-        if not isinstance(item, Item):
-            raise TypeError("Ожидаются позиции Item")
-        service: Data = {
-            "name": item.name,
-            "amount": str(item.price),
-            "quantity": item.quantity,
-        }
-        if invoice:
-            service["serviceNumber"] = index
-        services.append(service)
-        cents += item._cents * item.quantity
-    if not services:
-        raise ValueError("Добавьте хотя бы одну позицию")
-    return {"services": services, "totalAmount": str(rubles(cents))}

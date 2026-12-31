@@ -4,7 +4,7 @@ from datetime import datetime
 import httpx
 import pytest
 
-from nalogx import ApiError, Client, Item, Session
+from nalogx import ApiError, Buyer, Client, Item, Session
 
 
 @pytest.mark.parametrize("name", ["  аб ", "я" * 257, "а" * 255 + "😀"])
@@ -39,3 +39,38 @@ async def test_maintenance_preserves_sale_time_without_replay(delay):
     assert datetime.fromisoformat(calls[0]["requestTime"]).utcoffset() is not None
     assert failure.value.status == 503
     assert failure.value.retry_after == delay
+
+
+@pytest.mark.parametrize(
+    ("buyer", "expected"),
+    [
+        (None, "FROM_INDIVIDUAL"),
+        (Buyer("ООО Пример", "1234567890"), "FROM_LEGAL_ENTITY"),
+        (Buyer("Example", foreign=True), "FROM_FOREIGN_AGENCY"),
+    ],
+)
+async def test_buyer_fields_on_both_documents(buyer, expected):
+    def handler(request):
+        payload = json.loads(request.content)
+        name = buyer.name if buyer else None
+        tax_id = buyer.tax_id if buyer else None
+        if request.url.path.endswith("/income"):
+            assert payload["client"] == {
+                "incomeType": expected,
+                "displayName": name,
+                "inn": tax_id,
+            }
+            return httpx.Response(200, json={"approvedReceiptUuid": "id"})
+        assert payload["clientType"] == expected
+        assert payload.get("clientName") == name
+        assert payload.get("clientInn") == tax_id
+        assert ("clientInn" in payload) == (tax_id is not None)
+        assert ("clientName" in payload) == (buyer is not None)
+        return httpx.Response(200, json={"id": 1})
+
+    async with Client(
+        Session("token", "device"), transport=httpx.MockTransport(handler)
+    ) as api:
+        items = [Item("Чай", 100)]
+        await api.create_receipt(items, buyer=buyer)
+        await api.create_invoice(items, buyer=buyer, phone="79000000000", bank="Bank")
