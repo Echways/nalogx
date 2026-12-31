@@ -1,5 +1,3 @@
-"""Shared receipt and invoice payloads."""
-
 from collections.abc import Sequence
 from typing import Any
 

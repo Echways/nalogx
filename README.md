@@ -2,43 +2,24 @@
 
 # nalogx
 
-**Асинхронный Python-клиент для [кабинета «Мой налог»](https://lknpd.nalog.ru/).**
+Асинхронный клиент для сервиса [«Мой налог»](https://lknpd.nalog.ru/). Чеки, счета и доходы в Python.
 
-Получайте доходы за период, формируйте чеки и выставляйте счета из приложения на asyncio.
+[![PyPI](https://img.shields.io/pypi/v/nalogx.svg)](https://pypi.org/project/nalogx/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
 
 **Русский** · [English](https://github.com/Echways/nalogx/blob/main/README.en.md)
 
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
-[![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](https://github.com/Echways/nalogx/blob/main/LICENSE)
-
 </div>
 
-## Зачем нужен nalogx
-
-- Входите по ИНН и паролю или по SMS. Между запусками можно восстановить сессию.
-- Перебирайте доходы без ручного расчёта смещений. После обновления токена клиент однократно повторит чтение.
-- Рассчитывайте суммы в копейках. Клиент не повторяет запись автоматически.
-
-Интеграция неофициальная. Тесты имитируют HTTP. Совместимость с действующим кабинетом пока не проверена.
-
 ## Установка
-
-Для Python 3.10 и новее после публикации на PyPI
 
 ```sh
 python -m pip install nalogx
 ```
 
-Для установки из исходников выполните в корне репозитория
+## Сумма чека
 
-```sh
-python -m pip install .
-```
-
-## Быстрый старт
-
-Проверьте расчёт без сети.
+Два макета по 799,90 ₽. Сумму можно рассчитать без входа в кабинет.
 
 ```python
 from decimal import Decimal
@@ -48,17 +29,9 @@ work = Item("Макет", "799.90", quantity=2)
 assert work.total == Decimal("1599.80")
 ```
 
-Название позиции после удаления пробелов по краям должно занимать от 3 до 256 единиц UTF-16. Кириллическая буква занимает одну единицу, символ 😀 занимает две.
+## Доходы за сутки
 
-Цена за единицу задаётся в рублях строкой с точкой, целым числом или
-`Decimal`. От одной копейки до 18 цифр перед точкой. Лишние нули допустимы.
-Клиент отклоняет float, доли копейки и неположительные количества.
-Количество целое. Итог считается в копейках независимо от контекста Decimal.
-
-## Первый запрос без записи дохода
-
-Передайте ИНН и пароль ЛК физлица через переменные окружения
-`NALOG_INN` и `NALOG_PASSWORD`. Пример выводит только число записей за сутки.
+Задайте ИНН и пароль в переменных окружения `NALOG_INN` и `NALOG_PASSWORD`. Пример выводит число записей за последние 24 часа.
 
 ```python
 import asyncio
@@ -82,22 +55,23 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Для SMS замените строку входа внутри блока на следующие три строки.
-Первый запрос инициирует отправку сообщения.
+### Вход по SMS
+
+Задайте `NALOG_PHONE` в формате `7XXXXXXXXXX`. Замените строку с `api.login` внутри блока `async with` на эти три строки.
 
 ```python
-phone = os.environ["NALOG_PHONE"]  # 7 и ещё 10 цифр, без плюса
+phone = os.environ["NALOG_PHONE"]
 challenge = await api.start_sms(phone)
 await api.verify_sms(phone, challenge, input("Код из SMS: "))
 ```
 
-Если кабинет требует капчу, передайте полученный после её прохождения токен через `await api.start_sms(phone, captcha_token=token)`. Клиент сам капчу не проходит.
+Если кабинет запросит капчу, пройдите её и передайте токен в `await api.start_sms(phone, captcha_token=token)`.
 
-## Чек и печать
+## Чек для компании
 
-Следующие фрагменты выполняются внутри авторизованного блока.
-**create_receipt регистрирует реальный доход.** Проверьте сумму, покупателя
-и время продажи перед вызовом. Для физлица опустите buyer.
+**Вызов `create_receipt` регистрирует доход.** Проверьте сумму, покупателя и время продажи.
+
+Укажите ИНН компании в `BUYER_INN`. Выполните код после входа внутри `async with`. Для физлица пропустите создание `Buyer` и аргумент `buyer`.
 
 ```python
 from nalogx import Buyer, Item, print_url
@@ -108,17 +82,13 @@ receipt_id = await api.create_receipt(items, buyer=buyer, payment="WIRE")
 link = print_url(os.environ["NALOG_INN"], receipt_id)
 ```
 
-Не пишите ссылку в логи. Если ответ потерялся, перед повторной попыткой сверьте журнал доходов.
+Ссылка на печать содержит ИНН продавца. Не сохраняйте её в логах. Если ответ потерялся, проверьте журнал доходов перед повторной отправкой.
 
-## Документация
+## Руководства
 
-| Руководство | Темы |
-| --- | --- |
-| [Справочник API](https://github.com/Echways/nalogx/blob/main/docs/ru/api.md) | Доходы, чеки, покупатели и счета |
-| [Сессия и восстановление](https://github.com/Echways/nalogx/blob/main/docs/ru/sessions.md) | Обновление токена, ошибки и прерванные записи |
-| [Разработка](https://github.com/Echways/nalogx/blob/main/docs/ru/development.md) | Тесты, сборка и выпуск |
+[Справочник API](https://github.com/Echways/nalogx/blob/main/docs/ru/api.md) · [Сессии и ошибки](https://github.com/Echways/nalogx/blob/main/docs/ru/sessions.md)
 
-## Лицензия
+---
 
 [GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
 

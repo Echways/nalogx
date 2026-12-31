@@ -2,43 +2,24 @@
 
 # nalogx
 
-**An async Python client for [Мой налог](https://lknpd.nalog.ru/).**
+Manage receipts, invoices and income in [Мой налог](https://lknpd.nalog.ru/) with Python and asyncio.
 
-Read income records, register receipts and issue invoices from an asyncio application.
+[![PyPI](https://img.shields.io/pypi/v/nalogx.svg)](https://pypi.org/project/nalogx/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
 
 **English** · [Русский](https://github.com/Echways/nalogx/blob/main/README.md)
 
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
-[![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](https://github.com/Echways/nalogx/blob/main/LICENSE)
-
 </div>
 
-## Why nalogx
-
-- Sign in with an INN and password or an SMS code. Restore a saved session between runs.
-- Iterate over income records without tracking offsets. The client retries a read once after refreshing an expired token.
-- Calculate totals in kopecks. The client never automatically retries a write.
-
-This unofficial integration is tested with mock HTTP responses. Compatibility with a live account remains unverified.
-
 ## Installation
-
-For Python 3.10 or later, once published on PyPI
 
 ```sh
 python -m pip install nalogx
 ```
 
-To install from source, run this from the repository root
+## Receipt total
 
-```sh
-python -m pip install .
-```
-
-## Quick start
-
-Check a total offline.
+Two designs at ₽799.90 each. Calculate the total offline.
 
 ```python
 from decimal import Decimal
@@ -48,13 +29,9 @@ work = Item("Макет", "799.90", quantity=2)
 assert work.total == Decimal("1599.80")
 ```
 
-Item names must contain 3 to 256 UTF-16 code units after trimming. Most letters count as one unit and 😀 counts as two.
+## Income over the last 24 hours
 
-Pass the unit price in rubles as a decimal string, integer or `Decimal`. Prices start at one kopeck and allow up to 18 digits before the decimal point. Trailing zeros are fine. Floats, fractions of a kopeck and non-positive or fractional quantities are rejected.
-
-## First read
-
-Set `NALOG_INN` and `NALOG_PASSWORD` to your personal account credentials. This example prints the number of records in the last 24 hours.
+Set `NALOG_INN` and `NALOG_PASSWORD` in your environment. This example counts income records across all pages.
 
 ```python
 import asyncio
@@ -78,19 +55,23 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-For SMS login, replace the login line with these three lines. The first call sends an SMS.
+### Sign in by SMS
+
+Set `NALOG_PHONE` to a number in the format `7XXXXXXXXXX`. Replace the `api.login` line inside `async with` with these three lines.
 
 ```python
-phone = os.environ["NALOG_PHONE"]  # 7 followed by ten digits, no plus sign
+phone = os.environ["NALOG_PHONE"]
 challenge = await api.start_sms(phone)
 await api.verify_sms(phone, challenge, input("SMS code: "))
 ```
 
-If a CAPTCHA is required, pass the token obtained after completing it via `await api.start_sms(phone, captcha_token=token)`. The SDK does not solve CAPTCHAs.
+If prompted, complete the CAPTCHA and pass its token to `await api.start_sms(phone, captcha_token=token)`.
 
-## Create a receipt
+## Issue a receipt to a company
 
-**This registers real income.** Check the amount, buyer and sale time first. Inside the signed-in block, use the seller’s INN for the print link and the buyer’s INN for the sale. Omit `buyer` for an individual.
+**Calling `create_receipt` registers income.** Check the amount, buyer and sale time first.
+
+Set `BUYER_INN` to the company’s tax ID. Run this inside `async with` after signing in. For an individual, skip the `Buyer` line and omit the `buyer` argument.
 
 ```python
 from nalogx import Buyer, Item, print_url
@@ -101,17 +82,13 @@ receipt_id = await api.create_receipt(items, buyer=buyer, payment="WIRE")
 link = print_url(os.environ["NALOG_INN"], receipt_id)
 ```
 
-Keep the link out of logs. If the response is lost, check the income log before trying again.
+The print link contains the seller’s tax ID. Keep it out of logs. If the response is lost, check the income log before trying again.
 
-## Documentation
+## Guides
 
-| Guide | Topics |
-| --- | --- |
-| [API reference](https://github.com/Echways/nalogx/blob/main/docs/en/api.md) | Income, receipts, buyers and invoices |
-| [Sessions and recovery](https://github.com/Echways/nalogx/blob/main/docs/en/sessions.md) | Token rotation, errors and interrupted writes |
-| [Development](https://github.com/Echways/nalogx/blob/main/docs/en/development.md) | Tests, builds and releases |
+[API reference](https://github.com/Echways/nalogx/blob/main/docs/en/api.md) · [Sessions and errors](https://github.com/Echways/nalogx/blob/main/docs/en/sessions.md)
 
-## License
+---
 
 [GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
 

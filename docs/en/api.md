@@ -2,8 +2,7 @@
 
 # API reference
 
-All methods except properties and the iterator must be called with `await`.
-Dictionaries retain the API’s field names. Fractional JSON numbers are read as `Decimal`.
+Use `await` for requests and `async for` with `iter_incomes`. Responses preserve API field names and use `Decimal` for fractional numbers.
 
 | Call | Result or action |
 | --- | --- |
@@ -22,7 +21,13 @@ If the list changes while it is being paged, the offset may shift. The iterator
 raises `ProtocolError` if it receives a page again or `currentOffset`
 does not match. For exports, fix the end of the date range and compare IDs.
 
+## Items
 
+`Item(name, price, quantity=1)` represents one line on a receipt or invoice.
+
+- Names must contain 3 to 256 UTF-16 units after trimming.
+- Prices start at one kopeck and allow up to 18 digits before the decimal point. Pass rubles as a string, integer or `Decimal`. Floats and fractions of a kopeck are rejected.
+- Quantity is a positive integer. Use `item.total` for the total in rubles, exact to the kopeck.
 
 ## Receipts
 
