@@ -287,3 +287,45 @@ async def test_second_401_stops():
             await api.taxes()
         assert error.value.status == 401
         assert calls == ["GET", "POST", "GET"]
+
+
+@pytest.mark.parametrize("metadata", [{}, {"currentOffset": 0}])
+async def test_stalled_page(metadata):
+    page = {"content": [{"id": 42}], "hasMore": True, **metadata}
+    async with client(lambda req: httpx.Response(200, json=page)) as api:
+        rows = api.iter_incomes()
+        row = await anext(rows)
+        assert row == {"id": 42}
+        row.clear()
+        with pytest.raises(ProtocolError):
+            await anext(rows)
+
+
+@pytest.mark.parametrize(
+    "result", [{}, {"invoiceId": False}, {"id": 1, "invoiceId": 2}, {"id": 0}]
+)
+async def test_ambiguous_invoice(result):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return httpx.Response(200, json=result)
+
+    async with client(handler) as api:
+        with pytest.raises(ProtocolError):
+            await api.create_invoice([Item("X", 1)], phone="79000000000", bank="B")
+        assert len(calls) == 1
+
+
+async def test_invoice_id():
+    async with client(lambda req: httpx.Response(200, json={"invoiceId": 9})) as api:
+        invoice = await api.create_invoice(
+            [Item("X", 1)], phone="79000000000", bank="B"
+        )
+        assert invoice["invoiceId"] == invoice["id"] == 9
+
+
+async def test_invalid_sale_time():
+    async with client(lambda req: pytest.fail("unexpected request")) as api:
+        with pytest.raises(ValueError):
+            await api.create_receipt([Item("X", 1)], sold_at="")
