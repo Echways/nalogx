@@ -1,0 +1,289 @@
+import asyncio
+import json
+from dataclasses import FrozenInstanceError
+from datetime import datetime, timezone
+from decimal import Decimal, localcontext
+
+import httpx
+import pytest
+
+from nalogx import (
+    ApiError,
+    AuthError,
+    Buyer,
+    Client,
+    Item,
+    NetworkError,
+    ProtocolError,
+    Reason,
+    Session,
+    print_url,
+)
+
+SESSION = Session("old", "device", "rotate")
+INN = "123456789012"
+
+
+def client(handler):
+    return Client(SESSION, transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize(
+    "price",
+    [
+        0,
+        -1,
+        True,
+        0.1,
+        "1.011",
+        "-1",
+        "1,5",
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("1e-20000000"),
+    ],
+)
+def test_bad_price(price):
+    with pytest.raises((ValueError, TypeError)):
+        Item("Услуга", price)
+
+
+@pytest.mark.parametrize("quantity", [True, 1.0, 0, -1])
+def test_bad_quantity(quantity):
+    with pytest.raises(ValueError):
+        Item("A", 1, quantity)
+
+
+def test_precision():
+    with localcontext() as ctx:
+        ctx.prec = 2
+        item = Item("A", Decimal("12.340"), 3)
+        assert item.total == Decimal("37.02")
+        with pytest.raises(FrozenInstanceError):
+            item.price = 1
+    with pytest.raises(ValueError):
+        Item(" ", 1)
+    assert repr(SESSION) == "Session()"
+
+
+async def test_receipt():
+    requests = []
+
+    def handler(req):
+        requests.append(req)
+        return httpx.Response(200, json={"approvedReceiptUuid": "id-1"})
+
+    async with client(handler) as api:
+        when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        rid = await api.create_receipt(
+            [Item("A", "0.1", 3), Item("B", "0.20")],
+            buyer=Buyer("ИП", INN),
+            payment="WIRE",
+            sold_at=when,
+        )
+        assert (
+            print_url(INN, rid)
+            == f"https://lknpd.nalog.ru/api/receipt/{INN}/id-1/print"
+        )
+        await api.receipt(INN, rid)
+        await api.cancel_receipt(rid, Reason.REFUND)
+    assert [r.url.path for r in requests] == [
+        "/api/v1/income",
+        f"/api/v1/receipt/{INN}/id-1/json",
+        "/api/v1/cancel",
+    ]
+    data = json.loads(requests[0].content)
+    assert data["totalAmount"] == "0.50"
+    assert data["operationTime"] == when.isoformat()
+    assert data["services"][0] == {"name": "A", "quantity": 3, "amount": "0.10"}
+    assert data["paymentType"] == "WIRE"
+    assert data["client"] == {
+        "inn": INN,
+        "displayName": "ИП",
+        "incomeType": "FROM_LEGAL_ENTITY",
+    }
+    assert data["ignoreMaxTotalIncomeRestriction"] is False
+    assert json.loads(requests[-1].content)["comment"] == "Чек возвращен"
+
+
+async def test_before_send():
+    async with client(lambda r: pytest.fail("unexpected request")) as api:
+        for items in ([], [Item("A", 1)]):
+            with pytest.raises(ValueError):
+                await api.create_receipt(
+                    items, sold_at=datetime.now() if items else None
+                )
+        with pytest.raises(ValueError):
+            await api.receipt(INN, "../auth")
+        with pytest.raises(ValueError):
+            Buyer("A")
+        with pytest.raises(AuthError):
+            await api.login(INN, "password")
+
+
+@pytest.mark.parametrize("failure", [401, 429, 503, "timeout", "html", "missing"])
+async def test_never_replay(failure):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("secret")
+        if failure == "html":
+            return httpx.Response(200, text="secret")
+        if failure == "missing":
+            return httpx.Response(200, json={})
+        return httpx.Response(failure, text="secret")
+
+    async with client(handler) as api:
+        with pytest.raises((ApiError, NetworkError, ProtocolError)) as exc:
+            await api.create_receipt([Item("A", 1)])
+        assert "secret" not in str(exc.value)
+        assert len(calls) == 1
+
+
+async def test_refresh():
+    refreshed = []
+    ready = asyncio.Event()
+    stale = []
+
+    async def handler(req):
+        if req.url.path == "/api/v1/auth/token":
+            assert "authorization" not in req.headers
+            data = json.loads(req.content)
+            assert data["refreshToken"] == "rotate"
+            assert data["deviceInfo"]["sourceDeviceId"] == "device"
+            refreshed.append(req)
+            await asyncio.sleep(0)
+            return httpx.Response(200, json={"token": "next", "refreshToken": "new"})
+        if req.headers["authorization"] == "Bearer old":
+            stale.append(req)
+            if len(stale) == 8:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return httpx.Response(401)
+        assert req.headers["authorization"] == "Bearer next"
+        return httpx.Response(200, json={"value": 0.1})
+
+    async with client(handler) as api:
+        assert (
+            await asyncio.gather(*(api.profile() for _ in range(8)))
+            == [{"value": Decimal("0.1")}] * 8
+        )
+        assert api.session == Session("next", "device", "new")
+        assert len(refreshed) == 1
+
+
+async def test_pagination():
+    def handler(req):
+        offset = int(req.url.params["offset"])
+        assert offset in (0, 1)
+        return httpx.Response(
+            200, json={"content": [{"id": offset}], "hasMore": offset == 0}
+        )
+
+    async with client(handler) as api:
+        assert [x["id"] async for x in api.iter_incomes()] == [0, 1]
+    async with client(
+        lambda r: httpx.Response(200, json={"hasMore": True, "content": []})
+    ) as api:
+        with pytest.raises(ProtocolError):
+            await anext(api.iter_incomes())
+
+
+@pytest.mark.parametrize("sms", [True, False])
+async def test_login(sms):
+    def handler(req):
+        data = json.loads(req.content)
+        if req.url.path == "/api/v2/auth/challenge/sms/start":
+            assert data["phone"] == "79000000000"
+            return httpx.Response(200, json={"challengeToken": "challenge"})
+        if sms:
+            assert req.url.path == "/api/v1/auth/challenge/sms/verify"
+            assert data["code"] == "0123" and data["challengeToken"] == "challenge"
+        else:
+            assert req.url.path == "/api/v1/auth/lkfl"
+            assert data["username"] == INN
+        return httpx.Response(200, json={"token": "access"})
+
+    async with Client(transport=httpx.MockTransport(handler)) as api:
+        with pytest.raises(AuthError):
+            await api.profile()
+        if sms:
+            challenge = await api.start_sms("79000000000")
+            await api.verify_sms("79000000000", challenge, "0123")
+        else:
+            await api.login(INN, "password")
+        assert api.session.token == "access"
+
+
+async def test_invoices():
+    paths = []
+
+    def handler(req):
+        paths.append(req.url.path)
+        if req.method == "GET":
+            return httpx.Response(200, json=[{"favorite": True}])
+        if req.url.path.endswith("/invoice"):
+            data = json.loads(req.content)
+            assert data["totalAmount"] == "19.98"
+            assert data["services"][0]["serviceNumber"] == 0
+            assert data["clientType"] == "FROM_FOREIGN_AGENCY"
+        return httpx.Response(200, json={"id": 7})
+
+    async with client(handler) as api:
+        assert (await api.payment_types())[0]["favorite"]
+        invoice = await api.create_invoice(
+            [Item("X", "9.99", 2)],
+            phone="79000000000",
+            bank="Bank",
+            buyer=Buyer("A", foreign=True),
+        )
+        await api.approve_invoice(invoice["id"])
+        await api.cancel_invoice(8)
+    assert paths == [
+        "/api/v1/" + p
+        for p in (
+            "payment-type/table",
+            "invoice",
+            "invoice/7/approve",
+            "invoice/8/cancel",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "failure", [httpx.ReadTimeout("timeout"), asyncio.CancelledError()]
+)
+async def test_lost_rotation(failure):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        raise failure
+
+    async with client(handler) as api:
+        with pytest.raises((NetworkError, asyncio.CancelledError)):
+            await api.refresh()
+        assert api.session is None
+        with pytest.raises(AuthError):
+            await api.refresh()
+        with pytest.raises(AuthError):
+            await api.login(INN, "password")
+        assert len(calls) == 1
+
+
+async def test_second_401_stops():
+    calls = []
+
+    def handler(req):
+        calls.append(req.method)
+        if req.method == "POST":
+            return httpx.Response(200, json={"token": "new"})
+        return httpx.Response(401)
+
+    async with client(handler) as api:
+        with pytest.raises(ApiError) as error:
+            await api.taxes()
+        assert error.value.status == 401
+        assert calls == ["GET", "POST", "GET"]
