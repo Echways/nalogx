@@ -1,21 +1,38 @@
+<div align="center">
+
 # nalogx
 
-Асинхронный Python-клиент для [веб-кабинета «Мой налог»](https://lknpd.nalog.ru/).
-Можно войти по ИНН или SMS, получить доходы за период, сформировать чек
-из нескольких позиций и выставить счёт с оплатой по телефону.
+**An async Python client for [Мой налог](https://lknpd.nalog.ru/).**
 
-**Статус 0.1.0** · Python 3.10+ · asyncio · HTTPX · GPL-3.0-only
+Read income records, register receipts and issue invoices from an asyncio application.
 
-Это неофициальная интеграция. Форматы запросов сверены с
-[NaloGO](https://github.com/Rusik636/nalogo) и
-[Nalogovich](https://github.com/Ramedon1/nalogovich).
-Тесты используют имитацию HTTP. Совместимость с действующим кабинетом
-на реальном аккаунте пока не подтверждена.
+**English** · [Русский](README.ru.md)
 
-## Установка из исходников
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
+[![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-В активном виртуальном окружении из корня репозитория выполните
-`python -m pip install .`. Проверить расчёт можно без сети и учётной записи.
+</div>
+
+## Why nalogx
+
+- Sign in with an INN and password or an SMS code. Restore a saved session between runs.
+- Iterate over income records without tracking offsets. The client retries a read once after refreshing an expired token.
+- Calculate totals in kopecks. The client never automatically retries a write.
+
+This unofficial integration is tested with mock HTTP responses. Compatibility with a live account remains unverified.
+
+## Installation
+
+From the repository root in an active virtual environment, run
+
+```sh
+python -m pip install .
+```
+
+## Quick start
+
+Check a total offline.
 
 ```python
 from decimal import Decimal
@@ -25,15 +42,11 @@ work = Item("Макет", "799.90", quantity=2)
 assert work.total == Decimal("1599.80")
 ```
 
-Цена за единицу задаётся в рублях строкой с точкой, целым числом или
-`Decimal`. От одной копейки до 18 цифр перед точкой. Лишние нули допустимы.
-Клиент отклоняет float, доли копейки и неположительные количества.
-Количество целое. Итог считается в копейках независимо от контекста Decimal.
+Pass the unit price in rubles as a decimal string, integer or `Decimal`. Prices start at one kopeck and allow up to 18 digits before the decimal point. Trailing zeros are fine. Floats, fractions of a kopeck and non-positive or fractional quantities are rejected.
 
-## Первый запрос без записи дохода
+## First read
 
-Передайте ИНН и пароль ЛК физлица через переменные окружения
-`NALOG_INN` и `NALOG_PASSWORD`. Пример выводит только число записей за сутки.
+Set `NALOG_INN` and `NALOG_PASSWORD` to your personal account credentials. This example prints the number of records in the last 24 hours.
 
 ```python
 import asyncio
@@ -57,20 +70,17 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Для SMS замените строку входа внутри блока на следующие три строки.
-Первый запрос инициирует отправку сообщения.
+For SMS login, replace the login line with these three lines. The first call sends an SMS.
 
 ```python
-phone = os.environ["NALOG_PHONE"]  # 7 и ещё 10 цифр, без плюса
+phone = os.environ["NALOG_PHONE"]  # 7 followed by ten digits, no plus sign
 challenge = await api.start_sms(phone)
-await api.verify_sms(phone, challenge, input("Код из SMS: "))
+await api.verify_sms(phone, challenge, input("SMS code: "))
 ```
 
-## Чек и печать
+## Create a receipt
 
-Следующие фрагменты выполняются внутри авторизованного блока.
-**create_receipt регистрирует реальный доход.** Проверьте сумму, покупателя
-и время продажи перед вызовом. Для физлица опустите buyer.
+**This registers real income.** Check the amount, buyer and sale time first. Inside the signed-in block, use the seller’s INN for the print link and the buyer’s INN for the sale. Omit `buyer` for an individual.
 
 ```python
 from nalogx import Buyer, Item, print_url
@@ -81,94 +91,18 @@ receipt_id = await api.create_receipt(items, buyer=buyer, payment="WIRE")
 link = print_url(os.environ["NALOG_INN"], receipt_id)
 ```
 
-Для ИП передайте 12 цифр ИНН, для российской организации 10.
-Проверяется формат, без проверки контрольных цифр.
-Для иностранной организации используйте `Buyer("Example", foreign=True)`.
-Параметр payment принимает CASH (по умолчанию) или WIRE.
-По умолчанию используется текущее локальное время процесса со смещением UTC.
-Для другой даты передайте `sold_at` с часовым поясом.
-Ссылка на печать содержит ИНН и идентификатор чека. Не пишите её в логи.
+Keep the link out of logs. If the response is lost, check the income log before trying again.
 
-## Справочник
+## Documentation
 
-Все методы кроме свойств и итератора вызываются с await.
-Словари сохраняют имена полей API. Дробные JSON-числа читаются как Decimal.
-
-| Вызов | Результат или действие |
+| Guide | Topics |
 | --- | --- |
-| `api.profile()`, `api.taxes()` | Словарь профиля или начислений |
-| `api.payment_types()` | Список словарей с реквизитами |
-| `api.incomes(start=…, end=…, offset=0, limit=50)` | Страница с content и hasMore, от новых к старым |
-| `api.iter_incomes(start=…, end=…, limit=50)` | Асинхронный итератор по записям. Даты необязательны, со смещением UTC |
-| `api.receipt(tax_id, receipt_id)` | Данные чека по ИНН продавца и идентификатору |
-| `api.cancel_receipt(receipt_id, Reason.ERROR)` | Аннулирует ошибочный чек. Для возврата используйте Reason.REFUND из nalogx |
-| `api.create_invoice(items, phone=…, bank=…, buyer=…)` | Выставляет счёт. Укажите телефон получателя в формате 7XXXXXXXXXX и название банка. Возвращает словарь с id, сохраняя исходное поле invoiceId при его наличии |
-| `api.approve_invoice(invoice_id)` | Отмечает счёт оплаченным |
-| `api.cancel_invoice(invoice_id)` | Аннулирует счёт |
+| [API reference](docs/en/api.md) | Income, receipts, buyers and invoices |
+| [Sessions and recovery](docs/en/sessions.md) | Token rotation, errors and interrupted writes |
+| [Development](docs/en/development.md) | Tests, builds and releases |
 
-При изменении списка во время обхода смещение может сдвинуться.
-При повторе предыдущей страницы или несовпадении currentOffset итератор
-вызывает ProtocolError. Для выгрузок фиксируйте конец периода и сверяйте идентификаторы.
+## License
 
-## Сессия и восстановление
+[GPL-3.0-only](LICENSE)
 
-Используйте один Client на аккаунт в одном цикле asyncio. Он переиспользует
-соединения. Тайм-аут HTTPX по умолчанию 15 секунд на сетевую операцию.
-Настройки прокси из окружения отключены. Закрывайте клиент через async with
-или `await api.aclose()`.
-
-Вход возвращает `Session(token, device_id, refresh_token=None)`.
-Для восстановления передайте объект в `Client(session)`. Сохраняйте актуальное
-значение `api.session` в защищённом хранилище приложения после обновления.
-Библиотека не записывает секреты на диск. Не разделяйте один refresh-токен
-между процессами. Для смены аккаунта создайте новый клиент.
-
-После HTTP 401 при чтении клиент с refresh-токеном обновляет сессию под
-блокировкой и повторяет GET один раз. Для явного обновления вызовите
-`await api.refresh()`. Если обновление оборвалось, сессия очищается.
-Удалите старую копию и войдите заново через новый клиент.
-
-**POST автоматически не повторяется.** Если при создании чека ответ потерялся,
-операция могла пройти. Сначала сверьте журнал доходов в кабинете.
-При отмене задачи во время записи действуйте так же.
-
-| Исключение из nalogx | Что проверить |
-| --- | --- |
-| AuthError | Наличие сессии и токена обновления |
-| ApiError | HTTP-код в .status. При 401 проверьте авторизацию |
-| NetworkError | Доступность сервиса и результат последней операции |
-| ProtocolError | Формат ответа, включая идентификатор созданного чека |
-
-Общий родитель этих исключений — Error. Некорректные аргументы могут вызвать
-ValueError или TypeError до отправки запроса.
-
-## Разработка
-
-```sh
-uv sync --locked
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy src
-uv run pytest -q
-uv build
-```
-
-CI повторяет тесты после установки wheel. Для тестов не нужны секреты ФНС.
-
-## Выпуск на PyPI
-
-Перед первым выпуском владелец проекта добавляет
-[ожидающего издателя на PyPI](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
-Проект `nalogx`, владелец GitHub `Echways`, репозиторий `nalogx`,
-workflow `release.yml`, окружение `pypi`. Постоянный API-токен не нужен.
-
-1. Обновите версию в pyproject.toml и uv.lock через PR. Дождитесь CI и слияния в main.
-2. На выбранном коммите main создайте и отправьте тег вида `v0.1.0`.
-   Это запускает **публичную публикацию** соответствующей версии.
-3. В Actions проверьте Release и страницу версии на PyPI.
-   Workflow отклоняет расхождение тега с версией и коммиты вне истории main.
-   Публикация получает только проверенные архивы после тестов на всех версиях Python.
-
-PR с изменением workflow выпуска или метаданных выполняет пробную сборку
-без публикации. При сбое сначала проверьте, какие файлы уже попали на PyPI.
-Не перемещайте опубликованный тег и не пытайтесь перезаписать файлы версии.
+Inspired by [NaloGO](https://github.com/Rusik636/nalogo) and [Nalogovich](https://github.com/Ramedon1/nalogovich).
