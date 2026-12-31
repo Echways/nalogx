@@ -14,6 +14,7 @@
 | `api.receipt(tax_id, receipt_id)` | Данные чека по ИНН продавца и идентификатору |
 | `api.cancel_receipt(receipt_id, Reason.ERROR)` | Аннулирует ошибочный чек. Для возврата используйте Reason.REFUND из nalogx |
 | `api.create_invoice(items, phone=…, bank=…, buyer=…)` | Выставляет счёт. Укажите телефон получателя в формате 7XXXXXXXXXX и название банка. Возвращает словарь с id, сохраняя исходное поле invoiceId при его наличии |
+| `api.invoice(invoice_id)` | Получает данные и статус счёта по номеру |
 | `api.approve_invoice(invoice_id)` | Отмечает счёт оплаченным |
 | `api.cancel_invoice(invoice_id)` | Аннулирует счёт |
 

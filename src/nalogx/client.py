@@ -176,14 +176,21 @@ class Client:
             "lkfl", {"username": inn(tax_id, personal=True), "password": password}
         )
 
-    async def start_sms(self, phone: str) -> str:
+    async def start_sms(self, phone: str, *, captcha_token: str | None = None) -> str:
         async with self._lock:
             if self._signed_in:
                 raise AuthError("Для нового входа создайте отдельный клиент")
+            body: Data = {
+                "phone": _phone(phone),
+                "requireTpToBeActive": True,
+                "deviceData": {"sourceType": "WEB"},
+            }
+            if captcha_token is not None:
+                body["captchaToken"] = required(captcha_token, "Токен капчи")
             data = await self._send(
                 "POST",
                 "v2/auth/challenge/sms/start",
-                body={"phone": _phone(phone), "requireTpToBeActive": True},
+                body=body,
             )
             return _text(data, "challengeToken")
 
@@ -283,12 +290,12 @@ class Client:
         params: Data = {
             "offset": offset,
             "limit": positive(limit),
-            "sort_by": "operation_time:desc",
+            "sortBy": "operation_time:desc",
         }
         if start is not None:
-            params["from_date"] = _time(start)
+            params["from"] = _time(start)
         if end is not None:
-            params["to_date"] = _time(end)
+            params["to"] = _time(end)
         if (
             start
             and end
@@ -421,6 +428,9 @@ class Client:
             raise ProtocolError("Нет однозначного номера счёта")
         result["id"] = number
         return result
+
+    async def invoice(self, invoice_id: int) -> Data:
+        return await self._get(f"invoice/{positive(invoice_id)}")
 
     async def cancel_invoice(self, invoice_id: int) -> Data:
         return await self._post(f"invoice/{positive(invoice_id)}/cancel")

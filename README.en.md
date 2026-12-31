@@ -78,6 +78,8 @@ challenge = await api.start_sms(phone)
 await api.verify_sms(phone, challenge, input("SMS code: "))
 ```
 
+If a CAPTCHA is required, pass the token obtained after completing it via `await api.start_sms(phone, captcha_token=token)`. The SDK does not solve CAPTCHAs.
+
 ## Create a receipt
 
 **This registers real income.** Check the amount, buyer and sale time first. Inside the signed-in block, use the seller’s INN for the print link and the buyer’s INN for the sale. Omit `buyer` for an individual.
