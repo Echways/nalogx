@@ -6,11 +6,11 @@
 
 Получайте доходы за период, формируйте чеки и выставляйте счета из приложения на asyncio.
 
-**Русский** · [English](README.en.md)
+**Русский** · [English](https://github.com/Echways/nalogx/blob/main/README.en.md)
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
 [![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 </div>
 
@@ -24,7 +24,13 @@
 
 ## Установка
 
-В активном виртуальном окружении из корня репозитория выполните
+Для Python 3.10 и новее после публикации на PyPI
+
+```sh
+python -m pip install nalogx
+```
+
+Для установки из исходников выполните в корне репозитория
 
 ```sh
 python -m pip install .
@@ -106,12 +112,12 @@ link = print_url(os.environ["NALOG_INN"], receipt_id)
 
 | Руководство | Темы |
 | --- | --- |
-| [Справочник API](docs/ru/api.md) | Доходы, чеки, покупатели и счета |
-| [Сессия и восстановление](docs/ru/sessions.md) | Обновление токена, ошибки и прерванные записи |
-| [Разработка](docs/ru/development.md) | Тесты, сборка и выпуск |
+| [Справочник API](https://github.com/Echways/nalogx/blob/main/docs/ru/api.md) | Доходы, чеки, покупатели и счета |
+| [Сессия и восстановление](https://github.com/Echways/nalogx/blob/main/docs/ru/sessions.md) | Обновление токена, ошибки и прерванные записи |
+| [Разработка](https://github.com/Echways/nalogx/blob/main/docs/ru/development.md) | Тесты, сборка и выпуск |
 
 ## Лицензия
 
-[GPL-3.0-only](LICENSE)
+[GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 Проект вдохновлён [NaloGO](https://github.com/Rusik636/nalogo) и [Nalogovich](https://github.com/Ramedon1/nalogovich).

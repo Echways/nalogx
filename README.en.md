@@ -6,11 +6,11 @@
 
 Read income records, register receipts and issue invoices from an asyncio application.
 
-**English** · [Русский](README.md)
+**English** · [Русский](https://github.com/Echways/nalogx/blob/main/README.md)
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/Echways/nalogx/blob/main/pyproject.toml)
 [![CI](https://github.com/Echways/nalogx/actions/workflows/ci.yml/badge.svg)](https://github.com/Echways/nalogx/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 </div>
 
@@ -24,7 +24,13 @@ This unofficial integration is tested with mock HTTP responses. Compatibility wi
 
 ## Installation
 
-From the repository root in an active virtual environment, run
+For Python 3.10 or later, once published on PyPI
+
+```sh
+python -m pip install nalogx
+```
+
+To install from source, run this from the repository root
 
 ```sh
 python -m pip install .
@@ -99,12 +105,12 @@ Keep the link out of logs. If the response is lost, check the income log before 
 
 | Guide | Topics |
 | --- | --- |
-| [API reference](docs/en/api.md) | Income, receipts, buyers and invoices |
-| [Sessions and recovery](docs/en/sessions.md) | Token rotation, errors and interrupted writes |
-| [Development](docs/en/development.md) | Tests, builds and releases |
+| [API reference](https://github.com/Echways/nalogx/blob/main/docs/en/api.md) | Income, receipts, buyers and invoices |
+| [Sessions and recovery](https://github.com/Echways/nalogx/blob/main/docs/en/sessions.md) | Token rotation, errors and interrupted writes |
+| [Development](https://github.com/Echways/nalogx/blob/main/docs/en/development.md) | Tests, builds and releases |
 
 ## License
 
-[GPL-3.0-only](LICENSE)
+[GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 Inspired by [NaloGO](https://github.com/Rusik636/nalogo) and [Nalogovich](https://github.com/Ramedon1/nalogovich).
