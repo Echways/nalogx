@@ -83,6 +83,8 @@ challenge = await api.start_sms(phone)
 await api.verify_sms(phone, challenge, input("Код из SMS: "))
 ```
 
+Если кабинет требует капчу, передайте полученный после её прохождения токен через `await api.start_sms(phone, captcha_token=token)`. Клиент сам капчу не проходит.
+
 ## Чек и печать
 
 Следующие фрагменты выполняются внутри авторизованного блока.

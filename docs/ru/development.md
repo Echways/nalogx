@@ -20,6 +20,22 @@ CI повторяет тесты после установки wheel. Для т�
 Проект `nalogx`, владелец GitHub `Echways`, репозиторий `nalogx`,
 workflow `release.yml`, окружение `pypi`. Постоянный API-токен не нужен.
 
+[Откройте настройки PyPI](https://pypi.org/manage/account/publishing/) и выберите GitHub.
+В GitHub ограничьте создание, изменение и удаление тегов `v*` через Rulesets.
+Версия 0.1.0 уже указана. Для первого выпуска из чистого клона после успешного CI
+выполните команды ниже. **Последняя команда запускает публикацию на PyPI.**
+
+```sh
+git switch main &&
+git pull --ff-only origin main &&
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
+test "$(uv version --short)" = "0.1.0" &&
+git tag -a v0.1.0 HEAD -m "Release v0.1.0" &&
+git push origin refs/tags/v0.1.0
+```
+
+Следующие выпуски
+
 1. Обновите версию в pyproject.toml и uv.lock через PR. Дождитесь CI и слияния в main.
 2. На выбранном коммите main создайте и отправьте тег вида `v0.1.0`.
    Это запускает **публичную публикацию** соответствующей версии.

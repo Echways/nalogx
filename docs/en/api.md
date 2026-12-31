@@ -14,6 +14,7 @@ Dictionaries retain the API’s field names. Fractional JSON numbers are read as
 | `api.receipt(tax_id, receipt_id)` | Receipt data for the seller’s tax ID and receipt ID |
 | `api.cancel_receipt(receipt_id, Reason.ERROR)` | Cancels an erroneous receipt. For a refund, use `Reason.REFUND` from `nalogx` |
 | `api.create_invoice(items, phone=…, bank=…, buyer=…)` | Creates an invoice. Provide the recipient’s phone in `7XXXXXXXXXX` format and the bank name. Returns a dictionary with `id`, preserving the original `invoiceId` field when present |
+| `api.invoice(invoice_id)` | Fetch invoice details and status by ID |
 | `api.approve_invoice(invoice_id)` | Marks an invoice as paid |
 | `api.cancel_invoice(invoice_id)` | Cancels an invoice |
 

@@ -405,3 +405,59 @@ async def test_no_sms_after_login():
     async with client(lambda req: pytest.fail("unexpected SMS")) as api:
         with pytest.raises(AuthError):
             await api.start_sms("79000000000")
+
+
+async def test_income_period_on_wire():
+    start = datetime.fromisoformat("2026-01-01T00:00:00+03:00")
+    end = datetime.fromisoformat("2026-02-01T00:00:00+03:00")
+
+    def handler(req):
+        assert req.method == "GET"
+        assert str(req.url).split("?")[0] == "https://lknpd.nalog.ru/api/v1/incomes"
+        assert req.headers["authorization"] == "Bearer old"
+        assert dict(req.url.params) == {
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "limit": "10",
+            "offset": "0",
+            "sortBy": "operation_time:desc",
+        }
+        return httpx.Response(200, json={"content": [], "hasMore": False})
+
+    async with client(handler) as api:
+        rows = api.iter_incomes(start=start, end=end, limit=10)
+        assert [row async for row in rows] == []
+
+
+@pytest.mark.parametrize("captcha", [None, "challenge-proof"])
+async def test_sms_start_payload(captcha):
+    def handler(req):
+        assert req.method == "POST"
+        expected = {
+            "phone": "79000000000",
+            "requireTpToBeActive": True,
+            "deviceData": {"sourceType": "WEB"},
+        }
+        if captcha:
+            expected["captchaToken"] = captcha
+        assert json.loads(req.content) == expected
+        return httpx.Response(200, json={"challengeToken": "challenge"})
+
+    async with Client(transport=httpx.MockTransport(handler)) as api:
+        assert await api.start_sms("79000000000", captcha_token=captcha) == "challenge"
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [("profile", "taxpayer"), ("taxes", "taxes"), ("invoice", "invoice/7")],
+)
+async def test_read_details(method, path):
+    def handler(req):
+        assert req.method == "GET"
+        assert req.url.path == "/api/v1/" + path
+        assert req.headers["authorization"] == "Bearer old"
+        return httpx.Response(200, content=b'{"value":1.23}')
+
+    async with client(handler) as api:
+        args = (7,) if method == "invoice" else ()
+        assert await getattr(api, method)(*args) == {"value": Decimal("1.23")}
