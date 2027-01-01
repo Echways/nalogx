@@ -26,7 +26,7 @@ class ApiError(Error):
     def __init__(self, status: int, *, retry_after: str | None = None):
         self.retry_after = retry_after
         self.status = status
-        super().__init__(f"«Мой налог» вернул HTTP {status}")
+        super().__init__(f"My Tax returned HTTP {status}")
 
 
 class AuthError(Error):
@@ -42,12 +42,14 @@ class NetworkError(Error):
 
 
 def _invalid_constant(value: str) -> None:
-    raise ProtocolError("Некорректное число JSON")
+    raise ProtocolError("Invalid JSON number")
 
 
 def _receipt_id(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", value):
-        raise ValueError("Неверный идентификатор чека")
+        raise ValueError(
+            "receipt_id must contain only ASCII letters, digits, underscores or hyphens"
+        )
     return value
 
 
@@ -57,20 +59,20 @@ def print_url(tax_id: str, receipt_id: str) -> str:
 
 def _time(value: datetime) -> str:
     if not isinstance(value, datetime) or value.utcoffset() is None:
-        raise ValueError("Укажите часовой пояс")
+        raise ValueError("Use a timezone-aware datetime")
     return value.isoformat()
 
 
 def _phone(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"7[0-9]{10}", value):
-        raise ValueError("Ожидается номер в формате 7XXXXXXXXXX")
+        raise ValueError("Use phone format 7XXXXXXXXXX")
     return value
 
 
 def _text(data: Data, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise ProtocolError(f"Нет корректного поля {key}")
+        raise ProtocolError(f"Missing or invalid response field {key}")
     return value
 
 
@@ -130,7 +132,9 @@ class Client:
                 method, path, headers=headers, json=body, params=params
             )
         except httpx.RequestError:
-            raise NetworkError("Ошибка соединения с сервисом") from None
+            raise NetworkError(
+                "Connection failed. Check the account before retrying a write."
+            ) from None
         if not response.is_success:
             raise ApiError(
                 response.status_code, retry_after=response.headers.get("Retry-After")
@@ -140,15 +144,15 @@ class Client:
                 parse_float=Decimal, parse_constant=_invalid_constant
             )
         except (ValueError, InvalidOperation, RecursionError):
-            raise ProtocolError("Ожидался JSON") from None
+            raise ProtocolError("Expected valid JSON") from None
         if path == "v1/payment-type/table":
             if not isinstance(result, list) or not all(
                 isinstance(row, dict) for row in result
             ):
-                raise ProtocolError("Ожидался список реквизитов")
+                raise ProtocolError("Expected a list of payment details")
             return {"items": result}
         if not isinstance(result, dict):
-            raise ProtocolError("Ожидался объект JSON")
+            raise ProtocolError("Expected a JSON object")
         return result
 
     async def _authenticate(self, path: str, body: Data) -> Session:
@@ -163,19 +167,19 @@ class Client:
         try:
             self._session = Session(_text(data, "token"), self._device, refresh)
         except ValueError:
-            raise ProtocolError("Некорректная сессия") from None
+            raise ProtocolError("Invalid session in response") from None
         return self._session
 
     async def _login(self, path: str, body: Data) -> Session:
         async with self._lock:
             if self._signed_in:
-                raise AuthError("Для нового входа создайте отдельный клиент")
+                raise AuthError("Create a new client to sign in again")
             result = await self._authenticate(path, body)
             self._signed_in = True
             return result
 
     async def login(self, tax_id: str, password: str) -> Session:
-        required(password, "Пароль")
+        required(password, "password")
         return await self._login(
             "lkfl", {"username": inn(tax_id, personal=True), "password": password}
         )
@@ -183,14 +187,14 @@ class Client:
     async def start_sms(self, phone: str, *, captcha_token: str | None = None) -> str:
         async with self._lock:
             if self._signed_in:
-                raise AuthError("Для нового входа создайте отдельный клиент")
+                raise AuthError("Create a new client to sign in again")
             body: Data = {
                 "phone": _phone(phone),
                 "requireTpToBeActive": True,
                 "deviceData": {"sourceType": "WEB"},
             }
             if captcha_token is not None:
-                body["captchaToken"] = required(captcha_token, "Токен капчи")
+                body["captchaToken"] = required(captcha_token, "captcha_token")
             data = await self._send(
                 "POST",
                 "v2/auth/challenge/sms/start",
@@ -203,14 +207,14 @@ class Client:
             "challenge/sms/verify",
             {
                 "phone": _phone(phone),
-                "challengeToken": required(challenge, "Запрос SMS"),
-                "code": required(code, "Код"),
+                "challengeToken": required(challenge, "challenge"),
+                "code": required(code, "code"),
             },
         )
 
     def _active(self) -> Session:
         if not self._session:
-            raise AuthError("Сначала выполните вход")
+            raise AuthError("Sign in first")
         return self._session
 
     async def _refresh(self, old: Session) -> Session:
@@ -218,7 +222,7 @@ class Client:
             if old is not self._session:
                 return self._active()
             if not old.refresh_token:
-                raise AuthError("Нет токена обновления")
+                raise AuthError("No refresh token available")
             try:
                 return await self._authenticate(
                     "token", {"refreshToken": old.refresh_token}
@@ -288,10 +292,10 @@ class Client:
         limit: int = 50,
     ) -> Data:
         if type(offset) is not int or offset < 0:
-            raise ValueError("Некорректное смещение")
+            raise ValueError("offset must be a non-negative integer")
         params: Data = {
             "offset": offset,
-            "limit": positive(limit),
+            "limit": positive(limit, "limit"),
             "sortBy": "operation_time:desc",
         }
         if start is not None:
@@ -303,7 +307,7 @@ class Client:
             and end
             and start.astimezone(timezone.utc) > end.astimezone(timezone.utc)
         ):
-            raise ValueError("Начало периода позже его окончания")
+            raise ValueError("start must not be later than end")
         return await self._get("incomes", params)
 
     async def iter_incomes(
@@ -324,16 +328,16 @@ class Client:
                 or (more and not rows)
                 or not all(isinstance(row, dict) for row in rows)
             ):
-                raise ProtocolError("Некорректная страница доходов")
+                raise ProtocolError("Invalid income page")
             current_offset = page.get("currentOffset", offset)
             if type(current_offset) is not int or current_offset != offset:
-                raise ProtocolError("Сервер изменил смещение страницы")
+                raise ProtocolError("Unexpected income page offset")
             if more or seen:
                 fingerprint = sha256(
                     json.dumps(rows, sort_keys=True, default=repr).encode()
                 ).digest()
                 if fingerprint in seen:
-                    raise ProtocolError("Сервер повторил страницу")
+                    raise ProtocolError("Repeated income page")
                 if more:
                     seen.add(fingerprint)
             for row in rows:
@@ -352,7 +356,7 @@ class Client:
     ) -> str:
         """Регистрирует доход и возвращает идентификатор чека."""
         if payment not in ("CASH", "WIRE"):
-            raise ValueError("Неверный способ оплаты")
+            raise ValueError("payment must be CASH or WIRE")
         now = datetime.now().astimezone()
         customer: Data = {
             "incomeType": buyer_type(buyer),
@@ -374,7 +378,7 @@ class Client:
         try:
             return _receipt_id(receipt_id)
         except ValueError:
-            raise ProtocolError("Некорректный идентификатор чека") from None
+            raise ProtocolError("Invalid receipt ID in response") from None
 
     async def cancel_receipt(self, receipt_id: str, reason: Reason) -> Data:
         now = _time(datetime.now().astimezone())
@@ -402,7 +406,7 @@ class Client:
             paymentType="PHONE",
             type="MANUAL",
             phone=_phone(phone),
-            bankName=required(bank, "Банк"),
+            bankName=required(bank, "bank"),
             clientType=buyer_type(buyer),
         )
         if buyer is not None:
@@ -418,15 +422,17 @@ class Client:
             or type(legacy_id) is not int
             or legacy_id != invoice_id
         ):
-            raise ProtocolError("Не удалось определить номер счёта")
+            raise ProtocolError(
+                "Missing, invalid or conflicting invoice ID in response"
+            )
         result["id"] = invoice_id
         return result
 
     async def invoice(self, invoice_id: int) -> Data:
-        return await self._get(f"invoice/{positive(invoice_id)}")
+        return await self._get(f"invoice/{positive(invoice_id, 'invoice_id')}")
 
     async def cancel_invoice(self, invoice_id: int) -> Data:
-        return await self._post(f"invoice/{positive(invoice_id)}/cancel")
+        return await self._post(f"invoice/{positive(invoice_id, 'invoice_id')}/cancel")
 
     async def approve_invoice(self, invoice_id: int) -> Data:
-        return await self._post(f"invoice/{positive(invoice_id)}/approve")
+        return await self._post(f"invoice/{positive(invoice_id, 'invoice_id')}/approve")
