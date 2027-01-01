@@ -6,7 +6,7 @@ from enum import Enum
 
 def required(value: str, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{label} не задано")
+        raise ValueError(f"{label} must be a non-empty string")
     return value.strip()
 
 
@@ -14,13 +14,15 @@ def inn(value: str, *, personal: bool = False) -> str:
     if not isinstance(value, str) or not re.fullmatch(
         r"[0-9]{12}" if personal else r"[0-9]{10}(?:[0-9]{2})?", value
     ):
-        raise ValueError("Неверный формат ИНН")
+        raise ValueError(
+            f"tax_id must contain {12 if personal else '10 or 12'} ASCII digits"
+        )
     return value
 
 
-def positive(number: int) -> int:
+def positive(number: int, field_name: str) -> int:
     if type(number) is not int or number <= 0:
-        raise ValueError("Ожидается целое положительное число")
+        raise ValueError(f"{field_name} must be a positive integer")
     return number
 
 
@@ -39,9 +41,9 @@ class Item:
 
     def __init__(self, name: str, price: str | int | Decimal, quantity: int = 1):
         if isinstance(price, bool) or not isinstance(price, (str, int, Decimal)):
-            raise TypeError("Передайте цену строкой, целым числом или Decimal")
+            raise TypeError("Pass price as a string, int or Decimal")
         if isinstance(price, str) and not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", price):
-            raise ValueError("Неверный формат цены")
+            raise ValueError('Use a decimal point for price, for example "799.90"')
         value = Decimal(price)
         if (
             not value.is_finite()
@@ -49,17 +51,23 @@ class Item:
             or value.adjusted() > 17
             or value.adjusted() < -2
         ):
-            raise ValueError("Цена от одной копейки, до 18 цифр в целой части")
+            raise ValueError("Minimum price is 0.01 RUB with up to 18 integer digits")
         numerator, denominator = value.as_integer_ratio()
         cents, remainder = divmod(numerator * 100, denominator)
         if remainder:
-            raise ValueError("Цена должна быть кратна копейке")
-        name = required(name, "Название")
-        if len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256:
-            raise ValueError("Название должно содержать от 3 до 256 единиц UTF-16")
+            raise ValueError("price must be a multiple of 0.01 RUB")
+        name = required(name, "name")
+        try:
+            invalid_length = (
+                len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256
+            )
+        except UnicodeEncodeError:
+            raise ValueError("name contains invalid Unicode") from None
+        if invalid_length:
+            raise ValueError("name must contain 3 to 256 UTF-16 code units")
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "price", rubles(cents))
-        object.__setattr__(self, "quantity", positive(quantity))
+        object.__setattr__(self, "quantity", positive(quantity, "quantity"))
         object.__setattr__(self, "_cents", cents)
 
     @property
@@ -76,9 +84,9 @@ class Buyer:
     foreign: bool = False
 
     def __post_init__(self) -> None:
-        required(self.name, "Название")
+        object.__setattr__(self, "name", required(self.name, "name"))
         if type(self.foreign) is not bool or self.foreign != (self.tax_id is None):
-            raise ValueError("Укажите либо российский ИНН, либо foreign=True")
+            raise ValueError("Specify either a Russian tax_id or foreign=True")
         if self.tax_id is not None:
             inn(self.tax_id)
 
@@ -96,7 +104,7 @@ class Session:
 
     def __post_init__(self) -> None:
         if not isinstance(self.token, str) or not re.fullmatch(r"[!-~]+", self.token):
-            raise ValueError("Неверный формат токена")
-        required(self.device_id, "Устройство")
+            raise ValueError("token must contain only visible ASCII characters")
+        required(self.device_id, "device_id")
         if self.refresh_token is not None:
-            required(self.refresh_token, "Токен обновления")
+            required(self.refresh_token, "refresh_token")

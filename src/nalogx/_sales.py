@@ -15,7 +15,7 @@ def services_payload(items: Sequence[Item], *, invoice: bool = False) -> dict[st
     total_cents = 0
     for index, item in enumerate(items):
         if not isinstance(item, Item):
-            raise TypeError("Ожидаются позиции Item")
+            raise TypeError(f"items[{index}] must be an Item")
         service: dict[str, Any] = {
             "name": item.name,
             "amount": str(item.price),
@@ -26,5 +26,5 @@ def services_payload(items: Sequence[Item], *, invoice: bool = False) -> dict[st
         services.append(service)
         total_cents += item._cents * item.quantity
     if not services:
-        raise ValueError("Добавьте хотя бы одну позицию")
+        raise ValueError("Provide at least one Item")
     return {"services": services, "totalAmount": str(rubles(total_cents))}
