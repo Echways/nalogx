@@ -3,7 +3,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Sequence
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from hashlib import sha256
 from types import TracebackType
 from typing import Any, Literal
@@ -43,6 +43,13 @@ class NetworkError(Error):
 
 def _invalid_constant(value: str) -> None:
     raise ProtocolError("Invalid JSON number")
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> Data:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ProtocolError("Duplicate JSON field")
+    return result
 
 
 def _receipt_id(value: str) -> str:
@@ -140,9 +147,13 @@ class Client:
                 response.status_code, retry_after=response.headers.get("Retry-After")
             )
         try:
-            result = response.json(
-                parse_float=Decimal, parse_constant=_invalid_constant
-            )
+            with localcontext() as context:
+                context.traps[InvalidOperation] = True
+                result = response.json(
+                    parse_float=Decimal,
+                    parse_constant=_invalid_constant,
+                    object_pairs_hook=_unique_fields,
+                )
         except (ValueError, InvalidOperation, RecursionError):
             raise ProtocolError("Expected valid JSON") from None
         if path == "v1/payment-type/table":

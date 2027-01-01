@@ -21,7 +21,7 @@ After an HTTP 401 on a read, a client with a refresh token refreshes the session
 | AuthError | Check that a session and refresh token are available |
 | ApiError | Check the HTTP status in `.status`. For 401, check authorization |
 | NetworkError | Check service availability and the outcome of the last operation |
-| ProtocolError | Check the response format, including the created receipt’s ID |
+| ProtocolError | Check the response format, including duplicate JSON keys and the new receipt ID |
 
 All these exceptions inherit from `Error`. Invalid arguments can raise `ValueError` or `TypeError` before a request is sent.
 
