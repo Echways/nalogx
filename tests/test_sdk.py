@@ -2,7 +2,7 @@ import asyncio
 import json
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
-from decimal import Decimal, localcontext
+from decimal import Decimal, InvalidOperation, localcontext
 
 import httpx
 import pytest
@@ -461,3 +461,60 @@ async def test_read_details(method, path):
     async with client(handler) as api:
         args = (7,) if method == "invoice" else ()
         assert await getattr(api, method)(*args) == {"value": Decimal("1.23")}
+
+
+def test_price_accepts_long_trailing_zeros_without_decimal_context():
+    with localcontext() as context:
+        context.prec = 2
+        assert Item("Test item", Decimal("1." + "0" * 1000)).price == Decimal("1.00")
+
+
+def test_price_rejects_long_fractional_tail_without_decimal_context():
+    with localcontext() as context:
+        context.prec = 2
+        with pytest.raises(ValueError, match="multiple of 0.01"):
+            Item("Test item", Decimal("1." + "0" * 1000 + "1"))
+
+
+async def test_response_numbers_ignore_caller_traps():
+    with localcontext() as ctx:
+        ctx.traps[InvalidOperation] = False
+        async with client(
+            lambda req: httpx.Response(200, text='{"amount":1e99999999999999999999999}')
+        ) as api:
+            with pytest.raises(ProtocolError):
+                await api.taxes()
+        async with client(
+            lambda req: httpx.Response(200, text='{"amount":1.25}')
+        ) as api:
+            assert (await api.taxes())["amount"] == Decimal("1.25")
+        assert not ctx.flags[InvalidOperation]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"token":"first","token":"second"}',
+        r'{"token":"new","refreshToken":"\ud800"}',
+    ],
+)
+async def test_invalid_rotation_clears_session(body):
+    async with client(lambda req: httpx.Response(200, text=body)) as api:
+        with pytest.raises(ProtocolError):
+            await api.refresh()
+        assert api.session is None
+
+
+async def test_duplicate_receipt_id_never_replayed():
+    calls = []
+
+    def handler(req):
+        calls.append(req.method)
+        return httpx.Response(
+            200, text='{"approvedReceiptUuid":"a","approvedReceiptUuid":"b"}'
+        )
+
+    async with client(handler) as api:
+        with pytest.raises(ProtocolError):
+            await api.create_receipt([Item("Чай", 1)])
+    assert calls == ["POST"]

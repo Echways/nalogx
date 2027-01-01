@@ -1,12 +1,16 @@
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Context, Decimal, Inexact, InvalidOperation
 from enum import Enum
 
 
 def required(value: str, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label} must be a non-empty string")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{label} contains invalid Unicode") from None
     return value.strip()
 
 
@@ -52,21 +56,21 @@ class Item:
             or value.adjusted() < -2
         ):
             raise ValueError("Minimum price is 0.01 RUB with up to 18 integer digits")
-        numerator, denominator = value.as_integer_ratio()
-        cents, remainder = divmod(numerator * 100, denominator)
-        if remainder:
-            raise ValueError("price must be a multiple of 0.01 RUB")
-        name = required(name, "name")
+        # Bound the coefficient before converting to an integer, even for long tails.
+        context = Context(prec=20, traps=[Inexact, InvalidOperation])
         try:
-            invalid_length = (
-                len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256
-            )
-        except UnicodeEncodeError:
-            raise ValueError("name contains invalid Unicode") from None
+            price = context.quantize(value, Decimal("0.01"))
+        except (Inexact, InvalidOperation):
+            raise ValueError("price must be a multiple of 0.01 RUB") from None
+        cents = int(context.scaleb(price, Decimal(2)))
+        name = required(name, "name")
+        invalid_length = (
+            len(name) > 256 or not 3 <= len(name.encode("utf-16-le")) // 2 <= 256
+        )
         if invalid_length:
             raise ValueError("name must contain 3 to 256 UTF-16 code units")
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "price", rubles(cents))
+        object.__setattr__(self, "price", price)
         object.__setattr__(self, "quantity", positive(quantity, "quantity"))
         object.__setattr__(self, "_cents", cents)
 
