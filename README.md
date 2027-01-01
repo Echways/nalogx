@@ -90,6 +90,6 @@ link = print_url(os.environ["NALOG_INN"], receipt_id)
 
 ---
 
-[GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
+[Apache-2.0](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 Проект вдохновлён [NaloGO](https://github.com/Rusik636/nalogo) и [Nalogovich](https://github.com/Ramedon1/nalogovich).

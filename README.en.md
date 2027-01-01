@@ -90,6 +90,6 @@ The print link contains the seller’s tax ID. Keep it out of logs. If the respo
 
 ---
 
-[GPL-3.0-only](https://github.com/Echways/nalogx/blob/main/LICENSE)
+[Apache-2.0](https://github.com/Echways/nalogx/blob/main/LICENSE)
 
 Inspired by [NaloGO](https://github.com/Rusik636/nalogo) and [Nalogovich](https://github.com/Ramedon1/nalogovich).
